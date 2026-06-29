@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Galería Pro</title>
+  <link rel="icon" href="Logo.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=4.3">
+  <!-- JSZip para exportar álbumes -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-logo">
+      <span class="logo-icon">✦</span>
+      <span class="logo-text">Galería</span>
+    </div>
+    <nav class="sidebar-nav">
+      <button class="nav-item active" data-tab="inicio">  <span class="nav-icon">⊞</span><span>Fotos</span></button>
+      <button class="nav-item" data-tab="timeline">       <span class="nav-icon">◷</span><span>Línea de tiempo</span></button>
+      <button class="nav-item" data-tab="albumes">        <span class="nav-icon">◫</span><span>Álbumes</span></button>
+      <button class="nav-item" data-tab="videos">         <span class="nav-icon">▷</span><span>Videos</span></button>
+      <button class="nav-item" data-tab="favoritos">      <span class="nav-icon">♡</span><span>Favoritos</span></button>
+      <button class="nav-item" data-tab="multiverso">    <span class="nav-icon">∞</span><span>Multiverso</span></button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="storage-bar">
+        <div class="storage-label"><span>Almacenamiento</span><span id="storageCount">0 archivos</span></div>
+        <div class="storage-track"><div class="storage-fill" id="storageFill" style="width:0%"></div></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <div class="main-wrap">
+    <header class="topbar">
+      <button class="menu-toggle" id="menuToggle">☰</button>
+      <div class="topbar-title" id="topbarTitle">Todas las fotos</div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="searchToggle" title="Buscar">⌕</button>
+        <button class="icon-btn" id="gridToggle"   title="Vista">⊞</button>
+        <button class="icon-btn" id="selectAllBtn" title="Seleccionar todo">✓</button>
+        <button class="icon-btn" id="deleteSelectedBtn" title="Eliminar seleccionados">🗑</button>
+        <button class="upload-pill" id="uploadPill" type="button">+ Agregar</button>
+        <input type="file" id="fileInput"  multiple accept="image/*"  hidden>
+        <input type="file" id="videoInput" multiple accept="video/*"  hidden>
+      </div>
+    </header>
+
+    <!-- BARRA DE BÚSQUEDA / FILTROS -->
+    <div class="search-bar" id="searchBar">
+      <div class="search-row">
+        <input type="text" placeholder="Buscar por nombre o etiqueta…" id="searchInput">
+        <div class="tag-filter-wrap" id="tagFilterWrap"></div>
+        <button class="icon-btn" id="clearSearch" title="Limpiar">✕</button>
+      </div>
+    </div>
+
+    <main class="content" style="position:relative">
+      <div class="selection-box" id="selectionBox"></div>
+
+      <!-- FOTOS -->
+      <section id="inicio" class="seccion active">
+        <div class="section-header">
+          <h2>Recientes</h2>
+          <span class="count-badge" id="fotosCount">0</span>
+        </div>
+        <div class="galeria masonry" id="galeria">
+          <div class="empty-state"><div class="empty-icon">✦</div><p>Tu galería está vacía</p><p class="empty-sub">Haz clic en "+ Agregar"</p></div>
+        </div>
+      </section>
+
+      <!-- LÍNEA DE TIEMPO -->
+      <section id="timeline" class="seccion">
+        <div class="section-header"><h2>Línea de tiempo</h2></div>
+        <div id="timelineContent"></div>
+      </section>
+
+      <!-- ÁLBUMES -->
+      <section id="albumes" class="seccion">
+        <div class="section-header" id="albumesHeader">
+          <h2>Mis álbumes</h2>
+          <button class="upload-pill" id="newAlbumBtn">+ Nuevo álbum</button>
+          <div class="album-controls">
+            <label>
+              Ordenar:
+              <select id="albumSortSelect">
+                <option value="createdAt" selected>Por fecha</option>
+                <option value="name">Por nombre</option>
+                <option value="count">Por cantidad</option>
+                <option value="manual">Manual</option>
+              </select>
+            </label>
+          </div>
+          <span class="count-badge" id="albumesCount">0</span>
+        </div>
+        <div id="listaAlbumes" class="albums-grid">
+          <div class="empty-state"><div class="empty-icon">◫</div><p>Sin álbumes aún</p></div>
+        </div>
+        <div id="vistaAlbum" style="display:none;">
+          <div class="album-nav">
+            <button id="volverAlbumes" class="back-btn">← Volver</button>
+            <h2 id="tituloAlbum"></h2>
+            <div class="album-nav-actions">
+              <button id="editAlbumBtn"      class="icon-btn" title="Editar álbum">✎</button>
+              <button id="slideshowAlbumBtn" class="icon-btn" title="Slideshow">▶</button>
+              <button id="playAlbumMusicBtn" class="upload-pill" type="button" title="Play álbum con música">♫ Música</button>
+              <button id="exportAlbumBtn"    class="icon-btn" title="Exportar ZIP">⬇</button>
+              <button id="addToAlbumBtn"     class="upload-pill">+ Agregar</button>
+            </div>
+          </div>
+          <div id="contenidoAlbum" class="galeria masonry"></div>
+        </div>
+      </section>
+
+      <!-- VIDEOS -->
+      <section id="videos" class="seccion">
+        <div class="section-header">
+          <h2>Videos</h2>
+          <span class="count-badge" id="videosCount">0</span>
+        </div>
+        <div class="galeria masonry" id="galeriaVideos">
+          <div class="empty-state"><div class="empty-icon">▷</div><p>Sin videos aún</p></div>
+        </div>
+      </section>
+
+      <!-- FAVORITOS -->
+      <section id="favoritos" class="seccion">
+        <div class="section-header"><h2>Favoritos</h2><span class="count-badge" id="favCount">0</span></div>
+        <div class="galeria masonry" id="galeriaFavoritos">
+          <div class="empty-state"><div class="empty-icon">♡</div><p>Ningún favorito</p></div>
+        </div>
+      </section>
+
+      <!-- MULTIVERSO (Fase 4) -->
+      <section id="multiverso" class="seccion">
+        <div class="section-header"><h2>Multiverso</h2></div>
+        <p class="multiverso-hint">Música con MusicPro. Galería puede reproducir sin MusicPro abierto.</p>
+        <label class="multiverso-row"><input type="checkbox" id="moodGalleryToggle"> Mood Gallery</label>
+        <div id="bridgeStatus" class="bridge-badge">—</div>
+        <div id="musicTrackList" class="music-track-list"></div>
+        <p id="nowPlayingLite" class="now-playing-lite">—</p>
+        <label class="multiverso-row">BPM slideshow
+          <select id="bpmSpeed">
+            <option value="slow">Lento</option>
+            <option value="normal" selected>Normal</option>
+            <option value="fast">Rápido</option>
+          </select>
+          <button type="button" class="upload-pill" id="bpmSlideshowBtn">▶ Al ritmo</button>
+        </label>
+        <button type="button" class="upload-pill" id="exportLibraryBtn">Exportar biblioteca</button>
+        <button type="button" class="upload-pill" id="importLibraryBtn">Importar biblioteca</button>
+        <button type="button" class="upload-pill" id="linkTrackAlbumBtn">Vincular tema actual al álbum abierto</button>
+        <hr style="border-color:var(--border);margin:24px 0">
+        <div class="section-header"><h2 style="font-size:18px">Sincronización</h2></div>
+        <div id="syncStatus" class="bridge-badge">Desconectado</div>
+        <div id="syncUserInfo" style="font-size:13px;color:var(--text-muted);margin:4px 0"></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+          <button type="button" class="upload-pill" id="syncLoginBtn">Iniciar sesión con Google</button>
+          <button type="button" class="btn-secondary" id="syncLogoutBtn" style="display:none">Cerrar sesión</button>
+          <button type="button" class="btn-secondary" id="syncNowBtn" style="display:none">Sincronizar ahora</button>
+        </div>
+        <p id="syncInfo" class="now-playing-lite">Iniciá sesión para sincronizar tu galería entre dispositivos.</p>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ══ VISOR ══ -->
+  <div class="visor" id="visor">
+    <div class="visor-backdrop" id="visorBackdrop"></div>
+    <div class="visor-ui">
+      <div class="visor-topbar">
+        <span class="visor-counter" id="visorCounter">1 / 1</span>
+        <div class="visor-filename" id="visorFilename"></div>
+        <div class="visor-actions">
+          <button class="visor-btn" id="favVisor"       title="Favorito (F)">♡</button>
+          <button class="visor-btn" id="editVisorBtn"   title="Editar">✎</button>
+          <button class="visor-btn" id="tagsVisorBtn"   title="Etiquetas">⊕</button>
+          <button class="visor-btn" id="shareVisorBtn"  title="Compartir">↗</button>
+          <button class="visor-btn" id="downloadBtn"    title="Descargar (D)">↓</button>
+          <button class="visor-btn" id="deleteVisorBtn" title="Eliminar">🗑</button>
+          <button class="visor-btn" id="slideshowBtn"   title="Slideshow">▶</button>
+          <select id="photoMoodSelect" class="visor-mood" title="Mood (Multiverso)">
+            <option value="">mood</option>
+            <option value="chill">chill</option>
+            <option value="energy">energy</option>
+            <option value="sad">sad</option>
+            <option value="focus">focus</option>
+          </select>
+          <button class="visor-btn cerrar" id="cerrar"  title="Cerrar (Esc)">✕</button>
+        </div>
+      </div>
+      <div class="visor-stage">
+        <button class="nav-arrow left"  id="prev">‹</button>
+        <!-- img y video se insertan por JS -->
+        <img id="imagenGrande" alt="">
+        <button class="nav-arrow right" id="next">›</button>
+      </div>
+      <div class="visor-tags" id="visorTags"></div>
+    </div>
+  </div>
+
+  <!-- ══ EDITOR MODAL ══ -->
+  <div class="modal-overlay" id="editorModal">
+    <div class="modal-box editor-box">
+      <div class="modal-header">
+        <h3 class="modal-title-text">Editor de foto</h3>
+        <div class="editor-header-actions">
+          <button class="btn-secondary" id="resetEdits">↺ Reset</button>
+          <button class="btn-confirm"   id="saveEdit">Guardar</button>
+          <button class="modal-close"   id="closeEditor">✕</button>
+        </div>
+      </div>
+      <div class="editor-body">
+        <div class="editor-canvas-wrap">
+          <canvas id="editorCanvas"></canvas>
+        </div>
+        <div class="editor-controls">
+          <div class="editor-section-title">Ajustes</div>
+          <div class="slider-group">
+            <label>Brillo <span id="brightnessVal">0</span></label>
+            <input type="range" id="slBrightness" min="-100" max="100" value="0">
+          </div>
+          <div class="slider-group">
+            <label>Contraste <span id="contrastVal">0</span></label>
+            <input type="range" id="slContrast" min="-100" max="100" value="0">
+          </div>
+          <div class="slider-group">
+            <label>Saturación <span id="saturationVal">0</span></label>
+            <input type="range" id="slSaturation" min="-100" max="100" value="0">
+          </div>
+          <div class="slider-group">
+            <label>Nitidez <span id="sharpnessVal">0</span></label>
+            <input type="range" id="slSharpness" min="0" max="10" value="0">
+          </div>
+          <div class="slider-group">
+            <label>Calidez <span id="warmthVal">0</span></label>
+            <input type="range" id="slWarmth" min="-50" max="50" value="0">
+          </div>
+          <div class="editor-section-title" style="margin-top:16px">Filtros</div>
+          <div class="filters-grid" id="filtersGrid"></div>
+          <div class="editor-section-title" style="margin-top:16px">Transformar</div>
+          <div class="transform-btns">
+            <button class="transform-btn" id="rotateLeft">↺ −90°</button>
+            <button class="transform-btn" id="rotateRight">↻ +90°</button>
+            <button class="transform-btn" id="flipH">⇄ Voltear H</button>
+            <button class="transform-btn" id="flipV">⇅ Voltear V</button>
+          </div>
+          <div class="editor-section-title" style="margin-top:16px">Recortar y zoom</div>
+          <div class="crop-zoom-row">
+            <button class="transform-btn" id="cropBtn">Recortar</button>
+            <div class="zoom-group">
+              <label>Zoom <span id="zoomVal">100%</span></label>
+              <input type="range" id="zoomSlider" min="100" max="200" value="100">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ TAGS MODAL ══ -->
+  <div class="modal-overlay" id="tagsModal">
+    <div class="modal-box tags-box">
+      <div class="modal-header">
+        <h3 class="modal-title-text">Etiquetas</h3>
+        <button class="modal-close" id="closeTagsModal">✕</button>
+      </div>
+      <div class="tags-body">
+        <div class="tags-current" id="tagsCurrent"></div>
+        <div class="tags-input-row">
+          <input type="text" id="tagInput" class="field-input" placeholder="Agregar etiqueta y presionar Enter…" maxlength="24">
+          <button class="btn-confirm" id="addTagBtn">+ Agregar</button>
+        </div>
+        <div class="tags-suggestions">
+          <div class="tags-suggest-label">Etiquetas usadas</div>
+          <div class="tags-suggest-list" id="tagsSuggest"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-cancel" id="cancelTags">Cancelar</button>
+        <button class="btn-confirm" id="saveTags">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ SLIDESHOW ══ -->
+  <div class="slideshow-overlay" id="slideshowOverlay">
+    <div class="slideshow-stage">
+      <img id="slideshowImg" alt="">
+    </div>
+    <div class="slideshow-ui">
+      <div class="slideshow-top">
+        <span id="slideshowCounter" class="slideshow-counter"></span>
+        <div class="slideshow-top-right">
+          <select id="slideshowSpeed" class="ss-select">
+            <option value="2000">Rápido (2s)</option>
+            <option value="4000" selected>Normal (4s)</option>
+            <option value="7000">Lento (7s)</option>
+          </select>
+          <select id="slideshowTransition" class="ss-select">
+            <option value="fade">Fundido</option>
+            <option value="slide">Deslizar</option>
+            <option value="zoom">Zoom</option>
+          </select>
+          <button class="ss-btn" id="closeSS">✕</button>
+        </div>
+      </div>
+      <div class="slideshow-controls">
+        <button class="ss-btn" id="ssPrev">‹</button>
+        <button class="ss-btn" id="ssPlayPause">⏸</button>
+        <button class="ss-btn" id="ssNext">›</button>
+      </div>
+      <div class="slideshow-progress"><div class="slideshow-bar" id="slideshowBar"></div></div>
+    </div>
+  </div>
+
+  <!-- ══ SHARE MODAL ══ -->
+  <div class="modal-overlay" id="shareModal">
+    <div class="modal-box share-box">
+      <div class="modal-header">
+        <h3 class="modal-title-text">Compartir</h3>
+        <button class="modal-close" id="closeShareModal">✕</button>
+      </div>
+      <div class="share-body">
+        <img id="sharePreview" alt="" class="share-preview-img">
+        <div class="share-options">
+          <button class="share-option-btn" id="shareCopyBtn">
+            <span class="share-icon">⊟</span>Copiar imagen
+          </button>
+          <button class="share-option-btn" id="shareGmailBtn">
+            <span class="share-icon">✉</span>Gmail
+          </button>
+          <button class="share-option-btn" id="shareWhatsAppBtn">
+            <span class="share-icon">📱</span>WhatsApp
+          </button>
+          <button class="share-option-btn" id="shareTelegramBtn">
+            <span class="share-icon">✈</span>Telegram
+          </button>
+          <button class="share-option-btn" id="shareTwitterBtn">
+            <span class="share-icon">🐦</span>Twitter / X
+          </button>
+          <button class="share-option-btn" id="shareNativeBtn">
+            <span class="share-icon">↗</span>Compartir…
+          </button>
+        </div>
+        <div id="shareCopied" class="share-copied" style="display:none">✓ Copiado al portapapeles</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ ALBUM MODAL ══ -->
+  <div class="modal-overlay" id="albumModal">
+    <div class="modal-box album-modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title-text">Nuevo álbum</h3>
+        <button class="modal-close" id="closeAlbumModal">✕</button>
+      </div>
+      <div class="album-modal-body">
+        <div class="cover-picker-wrap">
+          <label class="cover-picker" id="coverPickerLabel">
+            <div class="cover-placeholder" id="coverPlaceholder">
+              <span class="cover-icon">◫</span>
+              <span class="cover-hint">Elegir portada</span>
+              <span class="cover-sub">opcional</span>
+            </div>
+            <img id="coverPreview" class="cover-preview-img" style="display:none" alt="portada">
+            <input type="file" id="coverInput" accept="image/*" hidden>
+            <div class="cover-overlay-label">Cambiar portada</div>
+          </label>
+        </div>
+        <div class="field-wrap">
+          <label class="field-label">Nombre del álbum</label>
+          <div class="input-row">
+            <input type="text" id="albumNameInput" class="field-input" placeholder="Ej: Vacaciones 2025" maxlength="40" autocomplete="off" spellcheck="false">
+            <span class="char-count" id="charCount">0 / 40</span>
+          </div>
+          <div class="field-error" id="nameError"></div>
+          <ul class="field-hints">
+            <li id="hint-len"   class="hint">Mínimo 2 caracteres</li>
+            <li id="hint-chars" class="hint">Sin: / \ : * ? " &lt; &gt; |</li>
+            <li id="hint-start" class="hint">No empieza con espacio o punto</li>
+            <li id="hint-dup"   class="hint">Nombre único</li>
+          </ul>
+        </div>
+        <div class="field-wrap">
+          <label class="field-label">Descripción <span class="optional">(opcional)</span></label>
+          <div class="textarea-row">
+            <textarea id="albumDesc" class="field-input textarea-input" placeholder="Una frase para este álbum…" maxlength="120" rows="2"></textarea>
+            <span class="char-count" id="descCount">0 / 120</span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-cancel"  id="cancelAlbum">Cancelar</button>
+        <button class="btn-confirm" id="confirmAlbum" disabled>Crear álbum</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ EDIT ALBUM MODAL ══ -->
+  <div class="modal-overlay" id="editAlbumModal">
+    <div class="modal-box album-modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title-text">Editar álbum</h3>
+        <button class="modal-close" id="closeEditAlbumModal">✕</button>
+      </div>
+      <div class="album-modal-body">
+        <div class="cover-picker-wrap">
+          <div class="cover-picker" id="editCoverPicker">
+            <div class="cover-placeholder" id="editCoverPlaceholder">
+              <span class="cover-icon">◫</span>
+              <span class="cover-hint">Cambiar portada</span>
+            </div>
+            <img id="editCoverPreview" class="cover-preview-img" style="display:none" alt="portada">
+            <div class="cover-overlay-label">Elegir de fotos</div>
+          </div>
+        </div>
+        <div class="field-wrap">
+          <label class="field-label">Nombre del álbum</label>
+          <div class="input-row">
+            <input type="text" id="editAlbumNameInput" class="field-input" maxlength="40">
+            <span class="char-count" id="editCharCount">0 / 40</span>
+          </div>
+          <div class="field-error" id="editNameError"></div>
+        </div>
+        <!-- Selector de Portada (Interno) -->
+        <div id="editCoverSelection" class="cover-selection" style="display:none">
+          <div class="cover-selection-header">
+            <h4>Seleccionar Portada</h4>
+            <button class="btn-close-selection" id="closeEditCoverSelection">✕</button>
+          </div>
+          <div class="cover-grid" id="editCoverGrid"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-cancel"  id="cancelEditAlbum">Cancelar</button>
+        <button class="btn-confirm" id="confirmEditAlbum">Guardar cambios</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ SELECTOR MODAL ══ -->
+  <div class="modal-overlay" id="selectorModal">
+    <div class="modal-box selector-box">
+      <div class="modal-header">
+        <h3 class="modal-title-text">Agregar al álbum</h3>
+        <button class="modal-close" id="closeSelectorModal">✕</button>
+      </div>
+      <div class="selector-tabs">
+        <button class="sel-tab active" data-sel="Guardados">De la galería</button>
+        <button class="sel-tab" data-sel="Nuevos">Desde el sistema</button>
+      </div>
+      <div class="sel-panel active" id="selGuardados">
+        <div class="sel-grid" id="selGrid"></div>
+      </div>
+      <div class="sel-panel" id="selNuevos">
+        <label class="upload-zone" id="uploadZone">
+          <span class="upload-zone-icon">↑</span>
+          <span>Clic o arrastrá archivos aquí</span>
+          <span class="upload-zone-sub">Imágenes y videos</span>
+          <input type="file" id="selectorFileInput" multiple accept="image/*,video/*" hidden>
+        </label>
+        <div class="sel-grid" id="selGridNuevos"></div>
+      </div>
+      <div class="modal-footer">
+        <span class="sel-count-label" id="selCount">0 seleccionados</span>
+        <button class="btn-cancel"  id="cancelSelector">Cancelar</button>
+        <button class="btn-confirm" id="confirmSelector" disabled>Agregar</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ══ CONFIRM MODAL ══ -->
+  <div class="modal-overlay" id="confirmModal">
+    <div class="modal-box confirm-box">
+      <div class="modal-header">
+        <h3 class="modal-title-text" id="confirmTitle">Confirmar</h3>
+        <button class="modal-close" id="confirmModalClose">✕</button>
+      </div>
+      <div class="confirm-body" id="confirmMessage"></div>
+      <div class="modal-footer">
+        <button class="btn-cancel"  id="confirmCancel">Cancelar</button>
+        <button class="btn-confirm" id="confirmOk">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Firebase SDK (sync) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <!-- Sync modules -->
+  <script src="../../shared/sync/config.js"></script>
+  <script src="../../shared/sync/sync-client.js"></script>
+  <!-- SCRIPTS: db primero, luego script -->
+  <script src="db.js?v=5"></script>
+  <script src="multiverso.js?v=5"></script>
+  <script src="script.js?v=6"></script>
+</body>
+</html>

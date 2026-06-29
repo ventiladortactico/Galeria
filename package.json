@@ -1,0 +1,12 @@
+{
+  "name": "galeria-pro",
+  "version": "3.0.0",
+  "private": true,
+  "description": "GaleriaPro — Galería de fotos y videos (Desktop + Web)",
+  "scripts": {
+    "install": "npm install --prefix apps/galeria-pro",
+    "rebuild": "npm run rebuild --prefix apps/galeria-pro",
+    "start": "npm start --prefix apps/galeria-pro",
+    "start:web": "npm run start:web --prefix apps/galeria-pro"
+  }
+}
