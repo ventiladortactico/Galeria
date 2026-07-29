@@ -363,7 +363,7 @@
       </div>
       <div class="album-modal-body">
         <div class="cover-picker-wrap">
-          <label class="cover-picker" id="coverPickerLabel">
+          <label class="cover-picker" id="coverPicker">
             <div class="cover-placeholder" id="coverPlaceholder">
               <span class="cover-icon">◫</span>
               <span class="cover-hint">Elegir portada</span>
@@ -394,6 +394,14 @@
             <textarea id="albumDesc" class="field-input textarea-input" placeholder="Una frase para este álbum…" maxlength="120" rows="2"></textarea>
             <span class="char-count" id="descCount">0 / 120</span>
           </div>
+        </div>
+        <!-- Selector de Portada (Interno) -->
+        <div id="coverSelection" class="cover-selection" style="display:none">
+          <div class="cover-selection-header">
+            <h4>Seleccionar Portada</h4>
+            <button class="btn-close-selection" id="closeCoverSelection">✕</button>
+          </div>
+          <div class="cover-grid" id="coverGrid"></div>
         </div>
       </div>
       <div class="modal-footer">
@@ -428,6 +436,12 @@
             <span class="char-count" id="editCharCount">0 / 40</span>
           </div>
           <div class="field-error" id="editNameError"></div>
+          <ul class="field-hints">
+            <li id="edit-hint-len"   class="hint">Mínimo 2 caracteres</li>
+            <li id="edit-hint-chars" class="hint">Sin: / \ : * ? " &lt; &gt; |</li>
+            <li id="edit-hint-start" class="hint">No empieza con espacio o punto</li>
+            <li id="edit-hint-dup"   class="hint">Nombre único</li>
+          </ul>
         </div>
         <!-- Selector de Portada (Interno) -->
         <div id="editCoverSelection" class="cover-selection" style="display:none">

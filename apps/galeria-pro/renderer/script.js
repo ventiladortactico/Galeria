@@ -133,6 +133,7 @@ const confirmOk         = $('confirmOk');
 const confirmCancel     = $('confirmCancel');
 const newAlbumBtn       = $('newAlbumBtn');
 const editAlbumModal    = $('editAlbumModal');
+const editAlbumBtn      = $('editAlbumBtn');
 const editAlbumNameInput= $('editAlbumNameInput');
 const editCharCount     = $('editCharCount');
 const editNameError     = $('editNameError');
@@ -162,6 +163,7 @@ let activeTagFilter  = null;
 let selectorSelectedIds = new Set();
 let selectorPendingFiles = [];
 let visorItems       = [];   // lista activa en el visor (fotos | álbum | favoritos)
+let visorContext     = 'fotos';
 let ssItems          = [];
 let ssIndex          = 0;
 let ssTimer          = null;
@@ -213,6 +215,7 @@ function renderAll() {
   renderAlbumes();
   renderTimeline();
   updateCounts();
+  pruneUrls();
 }
 
 // ─── LAZY URL ─────────────────────────────────────────────────
@@ -379,11 +382,12 @@ function setupEventListeners() {
   
   // Cover selection
   $('coverPicker')?.addEventListener('click', () => {
-    $('coverSelection').style.display = 'flex';
+    const el = $('coverSelection'); if (el) el.style.display = 'flex';
   });
   $('closeCoverSelection')?.addEventListener('click', () => {
-    $('coverSelection').style.display = 'none';
+    const el = $('coverSelection'); if (el) el.style.display = 'none';
   });
+  coverInput?.addEventListener('change', handleCoverChange);
   
   // Edit album modal
   closeEditAlbumModal?.addEventListener('click', () => closeModal(editAlbumModal));
@@ -434,6 +438,32 @@ function setupEventListeners() {
   closeSS?.addEventListener('click',     stopSlideshow);
   slideshowSpeed?.addEventListener('change', () => { if (ssPlaying) { clearTimeout(ssTimer); ssSchedule(); }});
   slideshowTransition?.addEventListener('change', () => {});
+  albumSortSelect?.addEventListener('change', renderAlbumes);
+  
+  // Timeline event delegation
+  $('timelineContent')?.addEventListener('click', e => {
+    const card = e.target.closest('.photo-card');
+    if (!card) return;
+    const id = card.dataset.id;
+    const item = photos.find(p => p.id === id) || videos.find(v => v.id === id);
+    if (!item) return;
+    const btn = e.target.closest('.card-action');
+    if (btn?.classList.contains('fav-btn')) {
+      e.stopPropagation();
+      toggleFavById(item.id, !!(item.type?.startsWith('video/') || item.duration));
+      return;
+    }
+    if (btn?.classList.contains('share-btn')) {
+      e.stopPropagation();
+      openShareModal(item);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.shiftKey) { toggleSelect(id, card); return; }
+    visorItems = [...photos, ...videos];
+    visorContext = 'timeline';
+    if (item.type?.startsWith('video/') || item.duration) abrirVisorVideo(item);
+    else abrirVisor(visorItems.indexOf(item));
+  });
 
   // Drag-select — escuchar en document para mayor cobertura
   document.addEventListener('pointerdown', e => startDragSelection(e));
@@ -470,15 +500,24 @@ function setupEventListeners() {
 async function handleFileUpload(e) {
   const files = Array.from(e.target.files).filter(f => f.type.startsWith('image/'));
   if (!files.length) return;
+  console.log(`[Upload] ${files.length} archivos seleccionados:`, files.map(f => f.name));
   showToast('Procesando fotos…');
-  for (const file of files) {
-    const built = await buildPhotoRecord(file);
-    const saved = await DB.addPhoto(built);
-    const photo = { ...saved, kind: 'photo', url: null };
-    await hydrateItemUrl(photo);
-    photos.push(photo);
-    syncPushPhoto(photo);
-  }
+  try {
+    for (const file of files) {
+      const built = await buildPhotoRecord(file);
+      console.log(`[Upload] built:`, built.id, built.name);
+      const saved = await DB.addPhoto(built);
+      console.log(`[Upload] saved:`, saved.id, saved.blobUrl);
+      const photo = { ...saved, kind: 'photo', url: null };
+      await hydrateItemUrl(photo);
+      console.log(`[Upload] hydrated:`, photo.id, photo._cachedUrl);
+      photos.push(photo);
+      syncPushPhoto(photo);
+    }
+  } catch (err) { console.error('Error al subir fotos:', err); showToast('Error al subir fotos', 'error'); }
+  console.log(`[Upload] photos array ahora tiene ${photos.length} elementos`);
+  timelineDirty = true;
+  timelinePage = 0;
   renderGallery(); renderFavoritos(); renderTimeline(); updateCounts(); updateStorageBar();
   showToast(`✓ ${files.length} foto${files.length!==1?'s':''} agregada${files.length!==1?'s':''}`);
   e.target.value = '';
@@ -488,14 +527,18 @@ async function handleVideoUpload(e) {
   const files = Array.from(e.target.files).filter(f => f.type.startsWith('video/'));
   if (!files.length) return;
   showToast('Procesando videos…');
-  for (const file of files) {
-    const built = await buildVideoRecord(file);
-    const saved = await DB.addVideo(built);
-    const vid = { ...saved, kind: 'video', type: 'video/mp4', url: null };
-    await hydrateItemUrl(vid);
-    videos.push(vid);
-    syncPushVideo(vid);
-  }
+  try {
+    for (const file of files) {
+      const built = await buildVideoRecord(file);
+      const saved = await DB.addVideo(built);
+      const vid = { ...saved, kind: 'video', type: 'video/mp4', url: null };
+      await hydrateItemUrl(vid);
+      videos.push(vid);
+      syncPushVideo(vid);
+    }
+  } catch (err) { console.error('Error al subir videos:', err); showToast('Error al subir videos', 'error'); }
+  timelineDirty = true;
+  timelinePage = 0;
   renderVideos(); renderTimeline(); updateCounts(); updateStorageBar();
   showToast(`✓ ${files.length} video${files.length!==1?'s':''} agregado${files.length!==1?'s':''}`);
   e.target.value = '';
@@ -550,12 +593,17 @@ function filterItems(list) {
 function renderGallery() {
   if (!galeria) return;
   let list = filterItems(photos);
+  console.log(`[renderGallery] list=${list.length}, photos.length=${photos.length}, searchQuery="${searchQuery}", activeTagFilter="${activeTagFilter}"`);
   if (!list.length) {
     galeria.innerHTML = `<div class="empty-state"><div class="empty-icon">✦</div><p>Sin fotos aún</p><p class="empty-sub">Haz clic en "+ Agregar"</p></div>`;
     return;
   }
   galeria.innerHTML = '';
-  list.forEach((photo, i) => galeria.appendChild(crearCard(photo, photos.indexOf(photo), 'fotos')));
+  list.forEach((photo, i) => {
+    const card = crearCard(photo, photos.indexOf(photo), 'fotos');
+    console.log(`[renderGallery] card #${i} id=${photo.id} url=${getUrl(photo)}`);
+    galeria.appendChild(card);
+  });
 }
 
 function renderVideos() {
@@ -606,32 +654,89 @@ function sortAlbums(list) {
   return list.sort((a,b) => a.name.localeCompare(b.name));
 }
 
-function renderTimeline() {
+let timelineDirty = true;
+
+function tlCardHtml(item) {
+  const url = getUrl(item);
+  const isVideo = item.type?.startsWith('video/') || item.duration;
+  const sel = selectedIds.has(item.id) ? ' selected' : '';
+  if (isVideo) {
+    return `<div class="photo-card video-card${sel}" data-id="${item.id}">
+      <video src="${url}" preload="none" muted draggable="false" style="width:100%;height:100%;object-fit:cover;display:block"></video>
+      <div class="video-badge">▶ ${formatDuration(item.duration)}</div>
+      ${item.fav ? '<span class="card-fav-badge">♥</span>' : ''}
+      <div class="video-card-overlay">
+        <button class="card-action fav-btn ${item.fav?'fav-on':''}" title="Favorito">♡</button>
+        <button class="card-action share-btn" title="Compartir">↗</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="photo-card tl-card${sel}" data-id="${item.id}">
+    <img src="${url}" alt="${escHtml(item.name)}" loading="lazy" draggable="false" style="width:100%;height:100%;object-fit:cover;display:block">
+    ${item.fav ? '<span class="card-fav-badge">♥</span>' : ''}
+    ${item.tags?.length ? `<span class="card-tags-badge">${item.tags.length} 🏷</span>` : ''}
+    <div class="photo-card-overlay">
+      <button class="card-action fav-btn ${item.fav?'fav-on':''}" title="Favorito">♡</button>
+      <button class="card-action share-btn" title="Compartir">↗</button>
+    </div>
+  </div>`;
+}
+
+let timelinePage = 0;
+const TIMELINE_PAGE_SIZE = 50;
+
+function renderTimeline(force) {
   const tc = $('timelineContent'); if (!tc) return;
+  if (!force && !timelineDirty) return;
+  timelineDirty = false;
+
   const items = [...photos, ...videos].sort((a,b) => b.takenAt - a.takenAt);
   if (!items.length) { tc.innerHTML = '<p class="empty-state">Sin elementos</p>'; return; }
 
-  // Agrupar por fecha
-  const groups = {};
+  const years = {};
   items.forEach(item => {
-    const key = new Date(item.takenAt).toLocaleDateString('es-AR', { year:'numeric', month:'long', day:'numeric' });
-    if (!groups[key]) groups[key] = [];
-    groups[key].push(item);
+    const d = new Date(item.takenAt);
+    const y = d.getFullYear();
+    const m = d.toLocaleDateString('es-AR', { month: 'long' });
+    if (!years[y]) years[y] = {};
+    if (!years[y][m]) years[y][m] = [];
+    years[y][m].push(item);
   });
 
-  tc.innerHTML = '';
-  for (const [date, its] of Object.entries(groups)) {
-    const section = document.createElement('div');
-    section.className = 'timeline-group';
-    section.innerHTML = `<div class="timeline-date-label">${date}</div>`;
-    const grid = document.createElement('div');
-    grid.className = `galeria ${activeGrid}`;
-    its.forEach(item => {
-      if (item.type?.startsWith('image/')) grid.appendChild(crearCard(item, photos.indexOf(item), 'timeline'));
-      else grid.appendChild(crearVideoCard(item));
+  let html = '';
+  let itemCount = 0;
+  const maxItems = (timelinePage + 1) * TIMELINE_PAGE_SIZE;
+  
+  for (const [year, months] of Object.entries(years).sort((a,b) => b[0] - a[0])) {
+    html += `<div class="tl-year"><div class="tl-year-title">${year}</div>`;
+    for (const [month, its] of Object.entries(months)) {
+      html += `<div class="tl-month"><div class="tl-month-title">${month}</div><div class="tl-month-grid">`;
+      its.forEach(item => { 
+        if (itemCount < maxItems) {
+          html += tlCardHtml(item); 
+          itemCount++;
+        }
+      });
+      html += `</div></div>`;
+    }
+    html += `</div>`;
+    if (itemCount >= maxItems) break;
+  }
+
+  if (items.length > maxItems) {
+    html += `<div class="timeline-load-more">
+      <button class="upload-pill" id="loadMoreTimeline">Cargar más (${items.length - maxItems} restantes)</button>
+    </div>`;
+  }
+  
+  tc.innerHTML = html;
+  
+  const loadMoreBtn = $('loadMoreTimeline');
+  if (loadMoreBtn) {
+    loadMoreBtn.addEventListener('click', () => {
+      timelinePage++;
+      renderTimeline(true);
     });
-    section.appendChild(grid);
-    tc.appendChild(section);
   }
 }
 
@@ -659,7 +764,10 @@ function crearCard(photo, index, context = 'fotos') {
     if (dragState.justDragged) { dragState.justDragged = false; return; }
     if (e.ctrlKey || e.metaKey || e.shiftKey) { toggleSelect(photo.id, card); return; }
     visorItems = context === 'favoritos' ? photos.filter(p => p.fav)
-               : context === 'album' ? getAlbumPhotos() : photos;
+               : context === 'album' ? getAlbumPhotos()
+               : context === 'timeline' ? [...photos, ...videos]
+               : photos;
+    visorContext = context;
     abrirVisor(visorItems.indexOf(photo));
   });
 
@@ -686,7 +794,7 @@ function crearVideoCard(video, context = 'videos') {
   const url = getUrl(video);
   const isFavoritos = context === 'favoritos';
   card.innerHTML = `
-    <video src="${url}" preload="metadata" muted draggable="false" style="width:100%; height:100%; object-fit:cover; display:block;"></video>
+    <video src="${url}" preload="none" muted draggable="false" style="width:100%; height:100%; object-fit:cover; display:block;"></video>
     <div class="video-badge">▶ ${formatDuration(video.duration)}</div>
     ${!isFavoritos && video.fav ? '<span class="card-fav-badge">♥</span>' : ''}
     <div class="video-card-overlay">
@@ -698,6 +806,7 @@ function crearVideoCard(video, context = 'videos') {
   card.addEventListener('click', e => {
     if (e.target.closest('.card-action')) return;
     if (dragState.justDragged) { dragState.justDragged = false; return; }
+    visorContext = context;
     abrirVisorVideo(video);
   });
 
@@ -722,7 +831,7 @@ function crearAlbumCard(album) {
   card.dataset.id = album.id;
   card.innerHTML = `
     <div class="album-cover">
-      ${coverUrl ? `<img src="${coverUrl}" alt="${escHtml(album.name)}">` : '<div class="album-placeholder">◫</div>'}
+      ${coverUrl ? `<img src="${coverUrl}" alt="${escHtml(album.name)}" loading="lazy">` : '<div class="album-thumb-empty">◫</div>'}
     </div>
     <div class="album-info">
       <h3>${escHtml(album.name)}</h3>
@@ -804,22 +913,24 @@ function switchSection(section) {
   if (section === 'favoritos') renderFavoritos();
   if (section === 'videos')    renderVideos();
   if (section === 'inicio')    renderGallery();
+  if (section === 'timeline')  renderTimeline(true);
 
   const titles = {inicio:'Todas las fotos', timeline:'Línea de tiempo', albumes:'Álbumes', videos:'Videos', favoritos:'Favoritos'};
   if (topbarTitle) topbarTitle.textContent = titles[section] || '';
   
   // Ocultar/mostrar botón agregar según sección
   if (uploadPill) {
-    uploadPill.style.display = section === 'albumes' ? 'none' : '';
+    uploadPill.style.display = (section === 'albumes' || section === 'timeline') ? 'none' : '';
   }
   
-  // Ocultar botones de control en sección álbumes
-  const isAlbumes = section === 'albumes';
-  if (selectAllBtn) selectAllBtn.style.display = isAlbumes ? 'none' : '';
-  if (deleteSelectedBtn) deleteSelectedBtn.style.display = isAlbumes ? 'none' : '';
-  if (searchToggle) searchToggle.style.display = isAlbumes ? 'none' : '';
-  if (searchBar) searchBar.style.display = isAlbumes ? 'none' : '';
-  if (gridToggle) gridToggle.style.display = isAlbumes ? 'none' : '';
+  // Ocultar/mostrar botones de control según sección
+  const hide = section === 'albumes' || section === 'timeline';
+  if (selectAllBtn) selectAllBtn.style.display = hide ? 'none' : '';
+  if (deleteSelectedBtn) deleteSelectedBtn.style.display = hide ? 'none' : '';
+  if (searchToggle) searchToggle.style.display = hide ? 'none' : '';
+  if (searchBar) searchBar.style.display = hide ? 'none' : '';
+  if (gridToggle) gridToggle.style.display = section === 'albumes' ? 'none' : '';
+  if (gridToggle && section === 'timeline') gridToggle.style.display = 'none';
   
   sidebar?.classList.remove('open');
 }
@@ -839,6 +950,7 @@ function abrirVisor(index) {
   favVisor.classList.toggle('fav-on', !!item.fav);
   favVisor.style.display = '';
   editVisorBtn.style.display = '';
+  deleteVisorBtn.style.display = visorContext === 'timeline' ? 'none' : '';
   if (visorTagsEl) visorTagsEl.innerHTML = (item.tags||[]).map(t => `<span class="visor-tag">${escHtml(t)}</span>`).join('');
 
   visor.classList.add('open');
@@ -856,6 +968,7 @@ function abrirVisorVideo(video) {
   visorFilename.textContent = video.name;
   favVisor.style.display = 'none';
   editVisorBtn.style.display = 'none';
+  deleteVisorBtn.style.display = visorContext === 'timeline' ? 'none' : '';
   if (visorTagsEl) visorTagsEl.innerHTML = '';
 
   visor.classList.add('open');
@@ -944,7 +1057,7 @@ function downloadCurrent() {
 // ─── DELETE ───────────────────────────────────────────────────
 async function deleteItem(item, skipConfirm = false) {
   if (!skipConfirm && !(await showConfirm('Eliminar', `¿Eliminar "${item.name}"?`))) return;
-
+  timelineDirty = true;
   if (item.type?.startsWith('video/')) {
     videos = videos.filter(v => v.id !== item.id);
     await DB.deleteVideo(item.id);
@@ -962,6 +1075,7 @@ async function deleteItem(item, skipConfirm = false) {
       }
     });
     renderGallery(); renderFavoritos(); renderTimeline(); renderAlbumes();
+    timelinePage = 0;
   }
   revokeUrl(item.id);
   updateCounts(); updateStorageBar();
@@ -970,18 +1084,22 @@ async function deleteItem(item, skipConfirm = false) {
 
 function selectAll() {
   const section = activeSection;
-  const items = section === 'videos' ? videos : photos;
+  let items;
+  if (section === 'videos') items = videos;
+  else if (section === 'timeline') items = [...photos, ...videos];
+  else items = photos;
   if (selectedIds.size === items.length) {
     selectedIds.clear();
   } else {
     items.forEach(i => selectedIds.add(i.id));
   }
-  renderGallery(); renderVideos();
+  renderGallery(); renderVideos(); renderTimeline();
 }
 
 async function deleteSelected() {
   if (!selectedIds.size) return;
   if (!(await showConfirm('Eliminar seleccionados', `¿Eliminar ${selectedIds.size} elemento(s)?`))) return;
+  timelineDirty = true;
   const ids = [...selectedIds];
   for (const id of ids) {
     const p = photos.find(x => x.id === id);
@@ -1079,20 +1197,20 @@ function openTagsModal(photo) {
 function renderPendingTags() {
   if (!tagsCurrent) return;
   tagsCurrent.innerHTML = pendingTags.map(t =>
-    `<span class="pending-tag">${escHtml(t)}<button class="remove-tag" data-tag="${escHtml(t)}">×</button></span>`
+    `<span class="tag-chip">${escHtml(t)}<button class="tag-chip-remove" data-tag="${escHtml(t)}">×</button></span>`
   ).join('');
-  tagsCurrent.querySelectorAll('.remove-tag').forEach(btn =>
+  tagsCurrent.querySelectorAll('.tag-chip-remove').forEach(btn =>
     btn.addEventListener('click', () => { pendingTags = pendingTags.filter(x => x !== btn.dataset.tag); renderPendingTags(); })
   );
 }
 
 function renderTagSuggestions() {
   if (!tagsSuggest) return;
-  const all = [...new Set(photos.flatMap(p => p.tags||[]))].filter(t => !pendingTags.includes(t));
+  const all = [...new Set([...photos, ...videos].flatMap(p => p.tags||[]))].filter(t => !pendingTags.includes(t));
   tagsSuggest.innerHTML = all.map(t =>
-    `<button class="tag-suggest" data-tag="${escHtml(t)}">${escHtml(t)}</button>`
+    `<button class="tag-suggest-chip" data-tag="${escHtml(t)}">${escHtml(t)}</button>`
   ).join('') || '<span style="color:var(--color-text-tertiary);font-size:13px">Sin etiquetas usadas aún</span>';
-  tagsSuggest.querySelectorAll('.tag-suggest').forEach(btn =>
+  tagsSuggest.querySelectorAll('.tag-suggest-chip').forEach(btn =>
     btn.addEventListener('click', () => { if (!pendingTags.includes(btn.dataset.tag)) { pendingTags.push(btn.dataset.tag); renderPendingTags(); } })
   );
 }
@@ -1119,9 +1237,9 @@ function renderTagFilters() {
   if (!tagFilterWrap) return;
   const all = [...new Set(photos.flatMap(p => p.tags||[]))];
   tagFilterWrap.innerHTML = all.map(t =>
-    `<button class="tag-filter-btn ${activeTagFilter===t?'active':''}" data-tag="${escHtml(t)}">${escHtml(t)}</button>`
+    `<button class="tag-filter-chip ${activeTagFilter===t?'active':''}" data-tag="${escHtml(t)}">${escHtml(t)}</button>`
   ).join('');
-  tagFilterWrap.querySelectorAll('.tag-filter-btn').forEach(btn =>
+  tagFilterWrap.querySelectorAll('.tag-filter-chip').forEach(btn =>
     btn.addEventListener('click', () => {
       activeTagFilter = activeTagFilter === btn.dataset.tag ? null : btn.dataset.tag;
       renderTagFilters(); renderGallery(); renderVideos();
@@ -1182,11 +1300,11 @@ function renderFiltersThumbs() {
   const url = URL.createObjectURL(editorOrigBlob);
   FILTERS.forEach((f, i) => {
     const btn = document.createElement('button');
-    btn.className = 'filter-thumb' + (i === editorState.filterIdx ? ' active' : '');
+    btn.className = 'filter-btn' + (i === editorState.filterIdx ? ' active' : '');
     btn.innerHTML = `<img src="${url}" style="filter:${f.css};width:60px;height:60px;object-fit:cover;border-radius:4px"><span>${f.name}</span>`;
     btn.addEventListener('click', () => {
       editorState.filterIdx = i;
-      filtersGrid.querySelectorAll('.filter-thumb').forEach((b,j) => b.classList.toggle('active', j===i));
+      filtersGrid.querySelectorAll('.filter-btn').forEach((b,j) => b.classList.toggle('active', j===i));
       drawEditor();
     });
     filtersGrid.appendChild(btn);
@@ -1226,7 +1344,7 @@ function drawEditor() {
 
 function buildCssFilter(s) {
   const base = FILTERS[s.filterIdx]?.css || '';
-  const adj = `brightness(${1 + s.brightness/100}) contrast(${1 + s.contrast/100}) saturate(${1 + s.saturation/100}) hue-rotate(${s.warmth * 1.2}deg)`;
+  const adj = `brightness(${1 + s.brightness/100}) contrast(${1 + (s.contrast + s.sharpness * 0.3)/100}) saturate(${1 + s.saturation/100}) hue-rotate(${s.warmth * 1.2}deg)`;
   return base ? `${base} ${adj}` : adj;
 }
 
@@ -1243,18 +1361,22 @@ function resetEditor() {
 
 async function saveEditorFn() {
   if (!editorCanvas || !editingPhotoId) return;
-  editorCanvas.toBlob(async blob => {
+  editorCanvas.toBlob(blob => {
     if (!blob) return;
-    const photo = photos.find(p => p.id === editingPhotoId);
-    if (!photo) return;
-    await DB.replacePhotoBlob(photo.id, blob);
-    photo.size = blob.size;
-    syncPushPhoto(photo);
-    revokeUrl(photo.id);
-    await hydrateItemUrl(photo);
-    closeModal(editorModal);
-    renderGallery(); renderFavoritos();
-    showToast('✓ Edición guardada');
+    (async () => {
+      try {
+        const photo = photos.find(p => p.id === editingPhotoId);
+        if (!photo) return;
+        await DB.replacePhotoBlob(photo.id, blob);
+        photo.size = blob.size;
+        syncPushPhoto(photo);
+        revokeUrl(photo.id);
+        await hydrateItemUrl(photo);
+        closeModal(editorModal);
+        renderGallery(); renderFavoritos();
+        showToast('✓ Edición guardada');
+      } catch (err) { console.error('Error al guardar edición:', err); showToast('Error al guardar', 'error'); }
+    })();
   }, 'image/jpeg', 0.92);
 }
 
@@ -1301,30 +1423,29 @@ function applyCropSelection() {
   cropCanvas.getContext('2d').putImageData(imageData, 0, 0);
 
   cropCanvas.toBlob(blob => {
-    if (blob) {
-      editorState._cropBlob = blob;
-      editorState.brightness = 0;
-      editorState.contrast = 0;
-      editorState.saturation = 0;
-      editorState.sharpness = 0;
-      editorState.warmth = 0;
-      editorState.rotation = 0;
-      editorState.flipH = false;
-      editorState.flipV = false;
-      editorState.filterIdx = 0;
-      editorState.zoom = 1;
-      editorState.cropSelect = null;
-      ['slBrightness','slContrast','slSaturation','slSharpness','slWarmth'].forEach(id => {
-        const sl = $(id); if (sl) sl.value = 0;
-      });
-      ['brightnessVal','contrastVal','saturationVal','sharpnessVal','warmthVal'].forEach(id => {
-        const el = $(id); if (el) el.textContent = '0';
-      });
-      if (zoomSlider) zoomSlider.value = 100;
-      if (zoomVal) zoomVal.textContent = '100%';
-      drawEditor();
-      showToast('✓ Recorte aplicado');
-    }
+    if (!blob) return;
+    editorState._cropBlob = blob;
+    editorState.brightness = 0;
+    editorState.contrast = 0;
+    editorState.saturation = 0;
+    editorState.sharpness = 0;
+    editorState.warmth = 0;
+    editorState.rotation = 0;
+    editorState.flipH = false;
+    editorState.flipV = false;
+    editorState.filterIdx = 0;
+    editorState.zoom = 1;
+    editorState.cropSelect = null;
+    ['slBrightness','slContrast','slSaturation','slSharpness','slWarmth'].forEach(id => {
+      const sl = $(id); if (sl) sl.value = 0;
+    });
+    ['brightnessVal','contrastVal','saturationVal','sharpnessVal','warmthVal'].forEach(id => {
+      const el = $(id); if (el) el.textContent = '0';
+    });
+    if (zoomSlider) zoomSlider.value = 100;
+    if (zoomVal) zoomVal.textContent = '100%';
+    drawEditor();
+    showToast('✓ Recorte aplicado');
   }, 'image/jpeg', 0.92);
 }
 
@@ -1739,7 +1860,7 @@ function renderSelGrid() {
   // Función para crear un elemento de selección
   const createSelItem = (item, isVideo = false) => {
     const div = document.createElement('div');
-    div.className = 'sel-item' + (selectorSelectedIds.has(item.id) ? ' selected' : '');
+    div.className = 'sel-item' + (selectorSelectedIds.has(item.id) ? ' sel-selected' : '');
     
     if (isVideo) {
       div.innerHTML = `
@@ -1747,16 +1868,16 @@ function renderSelGrid() {
         <div class="sel-video-icon">▶</div>
       `;
     } else {
-      div.innerHTML = `<img src="${getUrl(item)}" loading="lazy" alt="">`;
+      div.innerHTML = `<img src="${getUrl(item)}" alt="">`;
     }
     
     div.addEventListener('click', () => {
       if (selectorSelectedIds.has(item.id)) {
         selectorSelectedIds.delete(item.id);
-        div.classList.remove('selected');
+        div.classList.remove('sel-selected');
       } else {
         selectorSelectedIds.add(item.id);
-        div.classList.add('selected');
+        div.classList.add('sel-selected');
       }
       updateSelCount();
     });
@@ -1928,11 +2049,6 @@ function stopSlideshow() {
   if (slideshowBar) slideshowBar.style.width = '0';
 }
 
-ssPrev?.addEventListener('click',  () => ssGo(-1));
-ssNext?.addEventListener('click',  () => ssGo(1));
-ssPlayPause?.addEventListener('click', toggleSsPlayPause);
-closeSS?.addEventListener('click', stopSlideshow);
-
 // ─── ALBUM CREATION BUTTON ────────────────────────────────────
 newAlbumBtn?.addEventListener('click', openAlbumModal);
 
@@ -2032,27 +2148,27 @@ function mergeSyncedData(syncedPhotos, syncedVideos, syncedAlbums) {
       renderAll();
       updateStorageBar();
       showToast('✓ Datos sincronizados desde la nube');
-    });
+    }).catch(err => console.error('Error al hidratar datos sincronizados:', err));
   }
 }
 
 function syncPushPhoto(photo) {
-  if (SyncClient?.isConnected()) SyncClient.pushPhoto(photo);
+  if (typeof SyncClient !== 'undefined' && SyncClient?.isConnected()) SyncClient.pushPhoto(photo);
 }
 function syncPushVideo(video) {
-  if (SyncClient?.isConnected()) SyncClient.pushVideo(video);
+  if (typeof SyncClient !== 'undefined' && SyncClient?.isConnected()) SyncClient.pushVideo(video);
 }
 function syncPushAlbum(album) {
-  if (SyncClient?.isConnected()) SyncClient.pushAlbum(album);
+  if (typeof SyncClient !== 'undefined' && SyncClient?.isConnected()) SyncClient.pushAlbum(album);
 }
 function syncDeletePhoto(id) {
-  if (SyncClient?.isConnected()) SyncClient.deletePhoto(id);
+  if (typeof SyncClient !== 'undefined' && SyncClient?.isConnected()) SyncClient.deletePhoto(id);
 }
 function syncDeleteVideo(id) {
-  if (SyncClient?.isConnected()) SyncClient.deleteVideo(id);
+  if (typeof SyncClient !== 'undefined' && SyncClient?.isConnected()) SyncClient.deleteVideo(id);
 }
 function syncDeleteAlbum(id) {
-  if (SyncClient?.isConnected()) SyncClient.deleteAlbum(id);
+  if (typeof SyncClient !== 'undefined' && SyncClient?.isConnected()) SyncClient.deleteAlbum(id);
 }
 
 // ─── COUNTS & STORAGE ─────────────────────────────────────────
@@ -2076,6 +2192,7 @@ function showConfirm(title, message) {
     };
     confirmOk.onclick = () => close(true);
     confirmCancel.onclick = () => close(false);
+    $('confirmModalClose').onclick = () => close(false);
   });
 }
 async function updateStorageBar() {

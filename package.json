@@ -1,12 +1,12 @@
 {
-  "name": "galeria-pro",
-  "version": "3.0.0",
+  "name": "galeria-app",
+  "version": "4.0.0",
+  "description": "GaleriaPro - Aplicación de galería multimedia personal",
   "private": true,
-  "description": "GaleriaPro — Galería de fotos y videos (Desktop + Web)",
   "scripts": {
-    "install": "npm install --prefix apps/galeria-pro",
-    "rebuild": "npm run rebuild --prefix apps/galeria-pro",
-    "start": "npm start --prefix apps/galeria-pro",
-    "start:web": "npm run start:web --prefix apps/galeria-pro"
-  }
+    "start": "node apps/galeria-pro/server.js",
+    "dev": "node apps/galeria-pro/server.js"
+  },
+  "keywords": ["gallery", "photos", "videos", "albums"],
+  "license": "MIT"
 }

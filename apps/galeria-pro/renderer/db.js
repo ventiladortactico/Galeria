@@ -91,6 +91,7 @@ const DB = (() => {
         takenAt: photo.takenAt,
         tags: photo.tags,
         size: blob.size,
+        blob,
         blobUrl: URL.createObjectURL(blob),
       };
       await saveToIndexedDB('photos', photoObj);
@@ -117,6 +118,7 @@ const DB = (() => {
         takenAt: video.takenAt,
         tags: video.tags,
         size: blob.size,
+        blob,
         blobUrl: URL.createObjectURL(blob),
       };
       await saveToIndexedDB('videos', videoObj);
@@ -138,6 +140,8 @@ const DB = (() => {
     if (isElectron) {
       return electronApi().deletePhoto(id);
     } else {
+      const photo = await getFromIndexedDB('photos', id);
+      if (photo && photo.blobUrl) URL.revokeObjectURL(photo.blobUrl);
       return deleteFromIndexedDB('photos', id);
     }
   }
@@ -156,6 +160,8 @@ const DB = (() => {
     if (isElectron) {
       return electronApi().deleteVideo(id);
     } else {
+      const video = await getFromIndexedDB('videos', id);
+      if (video && video.blobUrl) URL.revokeObjectURL(video.blobUrl);
       return deleteFromIndexedDB('videos', id);
     }
   }
@@ -194,6 +200,13 @@ const DB = (() => {
       const rel = item.originalPath || item.thumbPath;
       return electronApi().getMediaUrl(rel);
     } else {
+      if (item.blob) {
+        if (item.blobUrl) URL.revokeObjectURL(item.blobUrl);
+        item.blobUrl = URL.createObjectURL(item.blob);
+        console.log(`[DB.getMediaUrl] creada URL para ${item.id}: ${item.blobUrl}`);
+        return item.blobUrl;
+      }
+      console.log(`[DB.getMediaUrl] SIN blob para ${item.id}, devolviendo:`, item.blobUrl);
       return item.blobUrl || '';
     }
   }
@@ -204,6 +217,8 @@ const DB = (() => {
       return electronApi().replacePhotoBlob(id, buffer);
     } else {
       const photo = await getFromIndexedDB('photos', id);
+      if (photo.blobUrl) URL.revokeObjectURL(photo.blobUrl);
+      photo.blob = blob;
       photo.blobUrl = URL.createObjectURL(blob);
       return saveToIndexedDB('photos', photo);
     }
